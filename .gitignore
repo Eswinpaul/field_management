@@ -1,0 +1,22 @@
+# --- Python ---
+__pycache__/
+*.pyc
+
+# --- Excel lock files (created while a workbook is open) ---
+~$*.xlsx
+~$*.csv
+
+# --- Editor / backup leftovers ---
+*.bak
+*.head
+*.tail
+
+# --- Archives ---
+*.zip
+
+# NOTE: data files are intentionally NOT ignored.
+# The .xlsx reference workbooks and the "payroll csv/" files are the app's
+# data source and MUST be committed so they exist on Streamlit Cloud.
+
+# Stray scratch file (not part of the app)
+New Text Document.py
