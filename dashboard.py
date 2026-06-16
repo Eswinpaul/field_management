@@ -378,6 +378,20 @@ BNB_CSS = f"""
       border-color: {T['sidebar_surface']} !important;
       border-radius: 6px;
   }}
+  /* Streamlit's light base theme fills these widgets with a near-white
+     background. The visible value box is a DEEPLY nested container, so we
+     must force the dark surface on EVERY descendant div + the inner <input>
+     (not just one or two levels) and set all text to the light sidebar
+     color. Tags keep their own accent-red rule below (higher specificity),
+     so selected multiselect chips stay red with white text. */
+  section[data-testid="stSidebar"] [data-baseweb="select"] div,
+  section[data-testid="stSidebar"] [data-baseweb="select"] input {{
+      background-color: {T['sidebar_surface']} !important;
+  }}
+  section[data-testid="stSidebar"] [data-baseweb="select"] *:not([data-baseweb="tag"]):not([data-baseweb="tag"] *) {{
+      color: {T['sidebar_text']} !important;
+      -webkit-text-fill-color: {T['sidebar_text']} !important;
+  }}
   section[data-testid="stSidebar"] [data-baseweb="input"] {{
       background-color: {T['sidebar_surface']} !important;
       color: {T['sidebar_text']} !important;
