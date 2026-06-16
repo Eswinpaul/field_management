@@ -605,7 +605,7 @@ def parse_dates_robust(series: pd.Series) -> pd.Series:
 # Reference data loaders
 # =============================================================================
 @st.cache_data(show_spinner=False)
-def load_cost_code_map(path: str) -> pd.DataFrame:
+def load_cost_code_map(path: str, sig=None) -> pd.DataFrame:
     if not os.path.exists(path):
         return pd.DataFrame(columns=["Project Code", "Cost Code", "Cost Code Description"])
     try:
@@ -680,7 +680,7 @@ def _build_cc_global_map(cc_df: pd.DataFrame) -> dict:
 
 
 @st.cache_data(show_spinner=False)
-def load_projects_map(path: str) -> pd.DataFrame:
+def load_projects_map(path: str, sig=None) -> pd.DataFrame:
     if not os.path.exists(path):
         return pd.DataFrame(columns=["Project Code", "Project Name"])
     df = pd.read_excel(path)
@@ -697,7 +697,7 @@ def load_projects_map(path: str) -> pd.DataFrame:
 
 
 @st.cache_data(show_spinner=False)
-def load_employees_map(path: str) -> pd.DataFrame:
+def load_employees_map(path: str, sig=None) -> pd.DataFrame:
     if not os.path.exists(path):
         return pd.DataFrame(columns=["Crew ID", "Employee Name"])
     df = pd.read_excel(path)
@@ -717,7 +717,7 @@ def load_employees_map(path: str) -> pd.DataFrame:
 # Cost Code Type classifier (reads CC Type.xlsx)
 # =============================================================================
 @st.cache_data(show_spinner=False)
-def load_cc_type_rules(path: str):
+def load_cc_type_rules(path: str, sig=None):
     """Read CC Type.xlsx and return a dict of category -> set of literal cost
     codes. Cells that contain spaces/commas (i.e. rule descriptions like
     'ending with FLD' or 'any thing other than A1,B1,...') are ignored;
@@ -766,8 +766,36 @@ def classify_cost_code(code, rules):
 # =============================================================================
 # Payroll loader + enrichment
 # =============================================================================
+def _file_sig(path: str):
+    """Return a (mtime_ns, size) tuple for one file, or None if it's missing.
+    Used purely as a cache-busting key so @st.cache_data re-reads a file
+    after it changes on disk."""
+    try:
+        s = os.stat(path)
+        return (s.st_mtime_ns, s.st_size)
+    except OSError:
+        return None
+
+
+def _source_signature(folder: str, ref_paths) -> tuple:
+    """Signature of every payroll file in `folder` plus the reference
+    workbooks. Changes whenever a file is added, removed, or modified, so
+    load_data()'s cache invalidates automatically - no manual 'Reload'
+    needed when a new weekly file is dropped in."""
+    sig = []
+    for f in sorted(glob.glob(os.path.join(folder, "*.csv"))
+                    + glob.glob(os.path.join(folder, "*.xlsx"))):
+        sig.append((os.path.basename(f), _file_sig(f)))
+    for p in ref_paths:
+        sig.append((os.path.basename(p), _file_sig(p)))
+    return tuple(sig)
+
+
 @st.cache_data(show_spinner="Loading time-card files...")
-def load_data(folder: str, cc_path: str, proj_path: str, emp_path: str):
+def load_data(folder: str, cc_path: str, proj_path: str, emp_path: str,
+              signature=None):
+    # `signature` is unused in the body - it only varies the cache key so a
+    # changed/added/removed source file forces a fresh load.
     files = sorted(
         glob.glob(os.path.join(folder, "*.csv"))
         + glob.glob(os.path.join(folder, "*.xlsx"))
@@ -809,9 +837,9 @@ def load_data(folder: str, cc_path: str, proj_path: str, emp_path: str):
 
     out["Earn Code"] = clean_string_col(out["Earn Code"], numeric_normalize=False)
 
-    cc_df   = load_cost_code_map(cc_path)
-    proj_df = load_projects_map(proj_path)
-    emp_df  = load_employees_map(emp_path)
+    cc_df   = load_cost_code_map(cc_path,  _file_sig(cc_path))
+    proj_df = load_projects_map(proj_path, _file_sig(proj_path))
+    emp_df  = load_employees_map(emp_path, _file_sig(emp_path))
 
     proj_map = dict(zip(proj_df["Project Code"], proj_df["Project Name"]))
     emp_map  = dict(zip(emp_df["Crew ID"],       emp_df["Employee Name"]))
@@ -897,12 +925,19 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+# Signature of all source files - when a payroll/reference file is added,
+# removed, or edited, this changes and the cached loaders refresh on their
+# own (no manual "Reload folder" click needed).
+_src_sig = _source_signature(
+    PAYROLL_DIR, [CB_XLSX, PROJECTS_XLSX, EMPLOYEES_XLSX, CC_TYPE_XLSX]
+)
+
 df_all, loaded, skipped, proj_map, emp_map, cc_df = load_data(
-    PAYROLL_DIR, CB_XLSX, PROJECTS_XLSX, EMPLOYEES_XLSX
+    PAYROLL_DIR, CB_XLSX, PROJECTS_XLSX, EMPLOYEES_XLSX, _src_sig
 )
 
 # Load CC Type.xlsx rules and enrich df_all with a Cost Code Type column.
-cc_type_rules, cc_type_found = load_cc_type_rules(CC_TYPE_XLSX)
+cc_type_rules, cc_type_found = load_cc_type_rules(CC_TYPE_XLSX, _file_sig(CC_TYPE_XLSX))
 if not df_all.empty:
     df_all["Cost Code Type"] = df_all["Budget Code"].apply(
         lambda c: classify_cost_code(c, cc_type_rules)
